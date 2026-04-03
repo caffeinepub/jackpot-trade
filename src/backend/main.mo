@@ -41,6 +41,24 @@ actor {
   let nanoTimePerDay = secondsPerDay * 1_000_000_000;
   let startOfToday = timeNow - (timeNow % nanoTimePerDay);
 
+  // Check if any admin has been assigned yet (public)
+  public query func hasAnyAdmin() : async Bool {
+    accessControlState.adminAssigned;
+  };
+
+  // First-time admin claim: if no admin exists yet, the caller becomes admin
+  public shared ({ caller }) func claimFirstAdmin() : async { #ok; #err : Text } {
+    if (caller.isAnonymous()) {
+      return #err("Anonymous users cannot claim admin.");
+    };
+    if (accessControlState.adminAssigned) {
+      return #err("An admin has already been assigned.");
+    };
+    accessControlState.userRoles.add(caller, #admin);
+    accessControlState.adminAssigned := true;
+    #ok;
+  };
+
   // User Registration (Public - no authentication required)
   public func registerUser(fullName : Text, mobile : Mobile, email : ?Text) : async { #ok : User; #err : Text } {
     // Validate mobile number

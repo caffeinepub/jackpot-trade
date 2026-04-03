@@ -5,10 +5,18 @@ import {
   LogOut,
   Search,
   Shield,
+  Star,
   Users,
 } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { User } from "../backend.d";
+import type { User, backendInterface } from "../backend.d";
+
+type ExtendedActor = backendInterface & {
+  hasAnyAdmin(): Promise<boolean>;
+  claimFirstAdmin(): Promise<
+    { __kind__: "ok" } | { __kind__: "err"; err: string }
+  >;
+};
 import { useActor } from "../hooks/useActor";
 import { useInternetIdentity } from "../hooks/useInternetIdentity";
 
@@ -63,12 +71,17 @@ const spinnerEl = (
 );
 
 export default function AdminPage() {
-  const { actor } = useActor();
+  const { actor: _rawActor } = useActor();
+  const actor = _rawActor as ExtendedActor | null;
   const { login, clear, loginStatus, identity, isInitializing } =
     useInternetIdentity();
 
   const [isAdmin, setIsAdmin] = useState<boolean | null>(null);
   const [checkingAdmin, setCheckingAdmin] = useState(false);
+  const [noAdminExists, setNoAdminExists] = useState<boolean | null>(null);
+  const [claimingAdmin, setClaimingAdmin] = useState(false);
+  const [claimError, setClaimError] = useState("");
+  const [claimSuccess, setClaimSuccess] = useState(false);
   const [totalUsers, setTotalUsers] = useState<bigint | null>(null);
   const [todayCount, setTodayCount] = useState<bigint | null>(null);
   const [users, setUsers] = useState<User[]>([]);
@@ -82,6 +95,15 @@ export default function AdminPage() {
 
   const isLoggedIn = loginStatus === "success" && !!identity;
   const isLoggingIn = loginStatus === "logging-in";
+
+  // Check if any admin exists (before login, to show the right message)
+  useEffect(() => {
+    if (!actor) return;
+    actor
+      .hasAnyAdmin()
+      .then((has) => setNoAdminExists(!has))
+      .catch(() => setNoAdminExists(null));
+  }, [actor]);
 
   // Check admin after identity is available
   useEffect(() => {
@@ -173,6 +195,26 @@ export default function AdminPage() {
     }
   };
 
+  const handleClaimAdmin = async () => {
+    if (!actor) return;
+    setClaimingAdmin(true);
+    setClaimError("");
+    try {
+      const result = await actor.claimFirstAdmin();
+      if (result.__kind__ === "ok") {
+        setClaimSuccess(true);
+        setIsAdmin(true);
+        setNoAdminExists(false);
+      } else {
+        setClaimError(result.err);
+      }
+    } catch (_e) {
+      setClaimError("Something went wrong. Please try again.");
+    } finally {
+      setClaimingAdmin(false);
+    }
+  };
+
   const handleLogout = () => {
     clear();
     setIsAdmin(null);
@@ -180,6 +222,8 @@ export default function AdminPage() {
     setAllUsers([]);
     setTotalUsers(null);
     setTodayCount(null);
+    setClaimSuccess(false);
+    setClaimError("");
   };
 
   const goBack = () => {
@@ -266,37 +310,84 @@ export default function AdminPage() {
               height: 64,
               borderRadius: "50%",
               background: "linear-gradient(135deg, #0E1626 60%, #1E2A47 100%)",
-              border: "2px solid #00C896",
+              border: `2px solid ${noAdminExists ? "#FFD700" : "#00C896"}`,
               display: "flex",
               alignItems: "center",
               justifyContent: "center",
               margin: "0 auto 20px",
-              boxShadow: "0 0 20px rgba(0,200,150,0.35)",
+              boxShadow: `0 0 20px ${noAdminExists ? "rgba(255,215,0,0.35)" : "rgba(0,200,150,0.35)"}`,
             }}
           >
-            <Shield size={26} color="#00C896" />
+            {noAdminExists ? (
+              <Star size={26} color="#FFD700" />
+            ) : (
+              <Shield size={26} color="#00C896" />
+            )}
           </div>
 
-          <h1
-            style={{
-              fontWeight: 800,
-              fontSize: "1.6rem",
-              marginBottom: 8,
-              letterSpacing: "-0.01em",
-            }}
-          >
-            Admin Access
-          </h1>
-          <p
-            style={{ fontSize: "0.88rem", color: "#6B7A96", marginBottom: 28 }}
-          >
-            Sign in with Internet Identity to access the Jackpot Trade admin
-            dashboard.
-          </p>
+          {noAdminExists ? (
+            <>
+              <h1
+                style={{
+                  fontWeight: 800,
+                  fontSize: "1.6rem",
+                  marginBottom: 8,
+                  letterSpacing: "-0.01em",
+                  color: "#FFD700",
+                }}
+              >
+                First-Time Setup
+              </h1>
+              <p
+                style={{
+                  fontSize: "0.88rem",
+                  color: "#A9B3C5",
+                  marginBottom: 6,
+                  lineHeight: 1.6,
+                }}
+              >
+                No admin has been set up yet.
+              </p>
+              <p
+                style={{
+                  fontSize: "0.85rem",
+                  color: "#6B7A96",
+                  marginBottom: 28,
+                  lineHeight: 1.6,
+                }}
+              >
+                Log in with Internet Identity and you'll automatically become
+                the admin.
+              </p>
+            </>
+          ) : (
+            <>
+              <h1
+                style={{
+                  fontWeight: 800,
+                  fontSize: "1.6rem",
+                  marginBottom: 8,
+                  letterSpacing: "-0.01em",
+                }}
+              >
+                Admin Access
+              </h1>
+              <p
+                style={{
+                  fontSize: "0.88rem",
+                  color: "#6B7A96",
+                  marginBottom: 28,
+                }}
+              >
+                Sign in with Internet Identity to access the Jackpot Trade admin
+                dashboard.
+              </p>
+            </>
+          )}
 
           <button
             type="button"
-            className="btn-neon"
+            className={noAdminExists ? "btn-gold" : "btn-neon"}
             style={{
               fontSize: "0.95rem",
               display: "flex",
@@ -326,8 +417,10 @@ export default function AdminPage() {
               </>
             ) : (
               <>
-                <Shield size={16} />
-                Login with Internet Identity
+                {noAdminExists ? <Star size={16} /> : <Shield size={16} />}
+                {noAdminExists
+                  ? "Login & Claim Admin"
+                  : "Login with Internet Identity"}
               </>
             )}
           </button>
@@ -381,6 +474,157 @@ export default function AdminPage() {
         >
           {spinnerEl}
           <p style={{ color: "#6B7A96" }}>Verifying admin access...</p>
+        </div>
+      </div>
+    );
+  }
+
+  /* ---- First-time admin claim (logged in but no admin yet) ---- */
+  if (isAdmin === false && noAdminExists) {
+    return (
+      <div
+        style={{
+          ...pageStyle,
+          display: "flex",
+          alignItems: "center",
+          justifyContent: "center",
+          padding: 24,
+        }}
+      >
+        <div
+          style={{
+            ...cardStyle,
+            width: "min(100%, 440px)",
+            textAlign: "center",
+            border: "1px solid rgba(255,215,0,0.3)",
+            boxShadow:
+              "0 0 40px rgba(255,215,0,0.06), 0 24px 60px rgba(0,0,0,0.6)",
+          }}
+          data-ocid="admin.first_setup.dialog"
+        >
+          <div
+            style={{
+              width: 64,
+              height: 64,
+              borderRadius: "50%",
+              background: "linear-gradient(135deg, #1a1500 60%, #2a2000 100%)",
+              border: "2px solid #FFD700",
+              display: "flex",
+              alignItems: "center",
+              justifyContent: "center",
+              margin: "0 auto 20px",
+              boxShadow: "0 0 24px rgba(255,215,0,0.4)",
+            }}
+          >
+            <Star size={28} color="#FFD700" />
+          </div>
+
+          <h2
+            style={{
+              fontWeight: 800,
+              fontSize: "1.5rem",
+              marginBottom: 8,
+              color: "#FFD700",
+              letterSpacing: "-0.01em",
+            }}
+          >
+            Claim Admin Access
+          </h2>
+          <p
+            style={{
+              fontSize: "0.88rem",
+              color: "#A9B3C5",
+              marginBottom: 6,
+              lineHeight: 1.65,
+            }}
+          >
+            You're the first person here. Click below to set yourself as the
+            admin for Jackpot Trade.
+          </p>
+          <p
+            style={{
+              fontSize: "0.8rem",
+              color: "#6B7A96",
+              marginBottom: 28,
+              lineHeight: 1.6,
+            }}
+          >
+            This can only be done once — after this, no one else can claim admin
+            this way.
+          </p>
+
+          {claimError && (
+            <div
+              style={{
+                background: "rgba(255,107,138,0.08)",
+                border: "1px solid rgba(255,107,138,0.25)",
+                borderRadius: 10,
+                padding: "10px 16px",
+                color: "#FF6B8A",
+                fontSize: "0.84rem",
+                marginBottom: 18,
+              }}
+            >
+              {claimError}
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="btn-gold"
+            style={{
+              fontSize: "0.95rem",
+              display: "flex",
+              alignItems: "center",
+              gap: 8,
+              margin: "0 auto",
+              opacity: claimingAdmin ? 0.75 : 1,
+            }}
+            onClick={handleClaimAdmin}
+            disabled={claimingAdmin}
+            data-ocid="admin.claim.primary_button"
+          >
+            {claimingAdmin ? (
+              <>
+                <span
+                  style={{
+                    display: "inline-block",
+                    width: 16,
+                    height: 16,
+                    border: "2px solid #0B0F1A",
+                    borderTopColor: "transparent",
+                    borderRadius: "50%",
+                    animation: "spin 0.7s linear infinite",
+                  }}
+                />
+                Claiming...
+              </>
+            ) : (
+              <>
+                <Star size={16} />
+                Claim Admin Access
+              </>
+            )}
+          </button>
+          <style>{spinStyle}</style>
+
+          <button
+            type="button"
+            onClick={handleLogout}
+            style={{
+              display: "block",
+              marginTop: 16,
+              fontSize: "0.82rem",
+              color: "#4A5568",
+              background: "none",
+              border: "none",
+              cursor: "pointer",
+              fontFamily: "inherit",
+            }}
+            data-ocid="admin.logout.button"
+          >
+            Sign out
+          </button>
         </div>
       </div>
     );
@@ -575,6 +819,28 @@ export default function AdminPage() {
       </header>
 
       <main style={{ ...containerStyle, paddingTop: 32, paddingBottom: 60 }}>
+        {/* Success claim banner */}
+        {claimSuccess && (
+          <div
+            style={{
+              background: "rgba(255,215,0,0.08)",
+              border: "1px solid rgba(255,215,0,0.3)",
+              borderRadius: 12,
+              padding: "12px 20px",
+              marginBottom: 24,
+              display: "flex",
+              alignItems: "center",
+              gap: 10,
+              color: "#FFD700",
+              fontSize: "0.88rem",
+              fontWeight: 600,
+            }}
+          >
+            <Star size={16} />
+            You are now the admin. Welcome to the Jackpot Trade dashboard!
+          </div>
+        )}
+
         {/* Stats Row */}
         <div
           style={{
